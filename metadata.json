@@ -1,0 +1,6 @@
+{
+  "name": "Amanda Fernandes · Mentoria de Estudos",
+  "description": "Portal acolhedor de mentoria com cronograma semanal personalizado de segunda a domingo, acompanhamento próximo e rotina viável.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

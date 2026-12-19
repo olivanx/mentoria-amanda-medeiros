@@ -1,0 +1,924 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened global primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Bootstrapped admin (Mentora) with strict email_verified enforcement
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'amanda.med.fernandes@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimeString(value) {
+      return value is string && value.size() == 5 && value.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidDateString(value) {
+      return value is string && value.size() == 10 && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidDay(day) {
+      return day in ['seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'];
+    }
+
+    function isValidCategory(category) {
+      return category in ['estudo', 'pratica', 'revisao', 'descanso'];
+    }
+
+    function isValidEnemArea(area) {
+      return area in ['matematica', 'naturezas', 'humanas', 'linguagens'];
+    }
+
+    function isValidNaturezasSubarea(subarea) {
+      return subarea in ['biologia', 'quimica', 'fisica'];
+    }
+
+    function isValidTipoErro(tipo) {
+      return tipo in ['desatencao', 'descuido', 'conteudo', 'interpretacao'];
+    }
+
+    function isValidCompetenciaScore(val) {
+      return val is int && val >= 0 && val <= 200;
+    }
+
+    function isValidFaixa(faixa) {
+      return faixa in ['iniciante', 'branca', 'verde', 'azul', 'marrom', 'preta'];
+    }
+
+    function matchesFaixa(acertos, faixa) {
+      return (faixa == 'iniciante' && acertos >= 0 && acertos <= 19)
+        || (faixa == 'branca' && acertos >= 20 && acertos <= 24)
+        || (faixa == 'verde' && acertos >= 25 && acertos <= 29)
+        || (faixa == 'azul' && acertos >= 30 && acertos <= 34)
+        || (faixa == 'marrom' && acertos >= 35 && acertos <= 39)
+        || (faixa == 'preta' && acertos >= 40 && acertos <= 45);
+    }
+
+    function isValidSimuladoErros(erros, acertos) {
+      return erros is map
+        && erros.keys().hasAll(['descuido', 'conteudo', 'interpretacao', 'emocional'])
+        && erros.keys().hasOnly(['descuido', 'conteudo', 'interpretacao', 'emocional'])
+        && erros.descuido is int && erros.descuido >= 0 && erros.descuido <= 45
+        && erros.conteudo is int && erros.conteudo >= 0 && erros.conteudo <= 45
+        && erros.interpretacao is int && erros.interpretacao >= 0 && erros.interpretacao <= 45
+        && erros.emocional is int && erros.emocional >= 0 && erros.emocional <= 45
+        && (erros.descuido + erros.conteudo + erros.interpretacao + erros.emocional) == (45 - acertos);
+    }
+
+    function isValidSimuladoNaturezasSub(sub) {
+      return sub is map
+        && sub.keys().hasOnly(['biologia', 'quimica', 'fisica'])
+        && (!('biologia' in sub) || (sub.biologia is int && sub.biologia >= 0 && sub.biologia <= 45))
+        && (!('quimica' in sub) || (sub.quimica is int && sub.quimica >= 0 && sub.quimica <= 45))
+        && (!('fisica' in sub) || (sub.fisica is int && sub.fisica >= 0 && sub.fisica <= 45));
+    }
+
+    function isValidSimuladoArea(area, allowNaturezasSub) {
+      return area is map
+        && area.keys().hasAll(['acertos', 'faixa'])
+        && area.keys().hasOnly(['acertos', 'faixa', 'erros', 'subareasNaturezas', 'observacaoErros', 'feedback'])
+        && area.acertos is int
+        && area.acertos >= 0
+        && area.acertos <= 45
+        && isValidFaixa(area.faixa)
+        && matchesFaixa(area.acertos, area.faixa)
+        && (!('erros' in area) || isValidSimuladoErros(area.erros, area.acertos))
+        && (
+          allowNaturezasSub
+            ? (!('subareasNaturezas' in area) || isValidSimuladoNaturezasSub(area.subareasNaturezas))
+            : !('subareasNaturezas' in area)
+        )
+        && (!('observacaoErros' in area) || (area.observacaoErros is string && area.observacaoErros.size() <= 280))
+        && (!('feedback' in area) || (area.feedback is string && area.feedback.size() <= 500));
+    }
+
+    function isValidSimuladoAreas(areas) {
+      return areas is map
+        && areas.keys().size() >= 1
+        && areas.keys().size() <= 4
+        && areas.keys().hasOnly(['matematica', 'naturezas', 'humanas', 'linguagens'])
+        && (!('matematica' in areas) || isValidSimuladoArea(areas.matematica, false))
+        && (!('naturezas' in areas) || isValidSimuladoArea(areas.naturezas, true))
+        && (!('humanas' in areas) || isValidSimuladoArea(areas.humanas, false))
+        && (!('linguagens' in areas) || isValidSimuladoArea(areas.linguagens, false));
+    }
+
+    function studentAreaHasNoFeedback(areaKey) {
+      return !(areaKey in incoming().areas)
+        || !('feedback' in incoming().areas[areaKey])
+        || incoming().areas[areaKey].feedback == '';
+    }
+
+    function studentAreaFeedbackUnchanged(areaKey) {
+      return (areaKey in existing().areas && 'feedback' in existing().areas[areaKey] && existing().areas[areaKey].feedback != '')
+        ? (
+            areaKey in incoming().areas
+            && 'feedback' in incoming().areas[areaKey]
+            && incoming().areas[areaKey].feedback == existing().areas[areaKey].feedback
+          )
+        : (
+            !(areaKey in incoming().areas)
+            || !('feedback' in incoming().areas[areaKey])
+            || incoming().areas[areaKey].feedback == ''
+          );
+    }
+
+    function studentFeedbackPreservedOnUpdate() {
+      return studentAreaFeedbackUnchanged('matematica')
+        && studentAreaFeedbackUnchanged('naturezas')
+        && studentAreaFeedbackUnchanged('humanas')
+        && studentAreaFeedbackUnchanged('linguagens')
+        && (
+          ('feedbackGeral' in existing())
+            ? ('feedbackGeral' in incoming() && incoming().feedbackGeral == existing().feedbackGeral)
+            : (!('feedbackGeral' in incoming()) || incoming().feedbackGeral == '')
+        );
+    }
+
+    function feedbackMentoraUnchanged() {
+      return ('feedbackMentora' in existing())
+        ? ('feedbackMentora' in incoming() && incoming().feedbackMentora == existing().feedbackMentora)
+        : (!('feedbackMentora' in incoming()) || incoming().feedbackMentora == '');
+    }
+
+    function isStudentOwnerOfAluno(alunoId) {
+      return isVerifiedUser() && (
+        request.auth.uid == alunoId
+        || (
+          exists(/databases/$(database)/documents/mentorados/$(alunoId))
+          && (
+            ('usuarioUid' in get(/databases/$(database)/documents/mentorados/$(alunoId)).data
+              && get(/databases/$(database)/documents/mentorados/$(alunoId)).data.usuarioUid == request.auth.uid)
+            || get(/databases/$(database)/documents/mentorados/$(alunoId)).data.email == request.auth.token.email
+          )
+        )
+      );
+    }
+
+    function isValidUsuario(data, userId) {
+      return data.keys().hasAll(['uid', 'nome', 'email', 'papel', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'nome',
+          'email',
+          'papel',
+          'alunoId',
+          'weeklyGoalLabel',
+          'totalFocusMinutes',
+          'totalFocusSessions',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.papel in ['mentora', 'aluno']
+        && (!('alunoId' in data) || isValidId(data.alunoId))
+        && (!('weeklyGoalLabel' in data) || (data.weeklyGoalLabel is string && data.weeklyGoalLabel.size() <= 120))
+        && (!('totalFocusMinutes' in data) || (data.totalFocusMinutes is int && data.totalFocusMinutes >= 0 && data.totalFocusMinutes <= 1000000))
+        && (!('totalFocusSessions' in data) || (data.totalFocusSessions is int && data.totalFocusSessions >= 0 && data.totalFocusSessions <= 100000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMentorado(data) {
+      return data.keys().hasAll([
+          'nome',
+          'email',
+          'status',
+          'hasSeededSchedule',
+          'criadoPor',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'nome',
+          'email',
+          'meta',
+          'focoSemanal',
+          'status',
+          'hasSeededSchedule',
+          'usuarioUid',
+          'criadoPor',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('meta' in data) || (data.meta is string && data.meta.size() <= 120))
+        && (!('focoSemanal' in data) || (data.focoSemanal is string && data.focoSemanal.size() <= 160))
+        && data.status in ['ativo', 'pausado']
+        && data.hasSeededSchedule is bool
+        && (!('usuarioUid' in data) || isValidId(data.usuarioUid))
+        && data.criadoPor is string && data.criadoPor.size() >= 1 && data.criadoPor.size() <= 128
+        && data.criadoPor.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBloco(data, alunoId) {
+      return data.keys().hasAll([
+          'alunoId',
+          'day',
+          'startTime',
+          'endTime',
+          'subject',
+          'title',
+          'description',
+          'category',
+          'completed',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'alunoId',
+          'day',
+          'startTime',
+          'endTime',
+          'subject',
+          'title',
+          'description',
+          'category',
+          'completed',
+          'googleEventId',
+          'googleCalendarId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.alunoId is string && data.alunoId.size() >= 1 && data.alunoId.size() <= 128
+        && data.alunoId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.alunoId == alunoId
+        && isValidDay(data.day)
+        && isValidTimeString(data.startTime)
+        && isValidTimeString(data.endTime)
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.description is string && data.description.size() <= 400
+        && isValidCategory(data.category)
+        && data.completed is bool
+        && (!('googleEventId' in data) || (data.googleEventId is string && data.googleEventId.size() <= 200))
+        && (!('googleCalendarId' in data) || (data.googleCalendarId is string && data.googleCalendarId.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSimulado(data, alunoId) {
+      return data.keys().hasAll([
+          'alunoId',
+          'semanaRef',
+          'totalPorArea',
+          'areas',
+          'criadoPorUid',
+          'criadoPorPapel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'alunoId',
+          'semanaRef',
+          'tituloSemana',
+          'dataAplicacao',
+          'totalPorArea',
+          'areas',
+          'fotoGabaritoDataUrl',
+          'feedbackGeral',
+          'criadoPorUid',
+          'criadoPorPapel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.alunoId)
+        && data.alunoId == alunoId
+        && data.semanaRef is string && data.semanaRef.size() >= 1 && data.semanaRef.size() <= 80
+        && (!('tituloSemana' in data) || (data.tituloSemana is string && data.tituloSemana.size() <= 120))
+        && (!('dataAplicacao' in data) || isValidDateString(data.dataAplicacao))
+        && data.totalPorArea is int && data.totalPorArea == 45
+        && isValidSimuladoAreas(data.areas)
+        && (!('fotoGabaritoDataUrl' in data) || (data.fotoGabaritoDataUrl is string && data.fotoGabaritoDataUrl.size() <= 350000))
+        && (!('feedbackGeral' in data) || (data.feedbackGeral is string && data.feedbackGeral.size() <= 600))
+        && isValidId(data.criadoPorUid)
+        && data.criadoPorPapel in ['mentora', 'aluno']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidErro(data, alunoId) {
+      return data.keys().hasAll([
+          'alunoId',
+          'dataAplicacao',
+          'semanaRef',
+          'area',
+          'tipoErro',
+          'assunto',
+          'anotacao',
+          'revisado',
+          'criadoPorUid',
+          'criadoPorPapel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'alunoId',
+          'dataAplicacao',
+          'semanaRef',
+          'area',
+          'subareaNaturezas',
+          'tipoErro',
+          'assunto',
+          'anotacao',
+          'revisado',
+          'feedbackMentora',
+          'criadoPorUid',
+          'criadoPorPapel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.alunoId)
+        && data.alunoId == alunoId
+        && isValidDateString(data.dataAplicacao)
+        && data.semanaRef is string && data.semanaRef.size() >= 1 && data.semanaRef.size() <= 80
+        && isValidEnemArea(data.area)
+        && (
+          (data.area == 'naturezas' && 'subareaNaturezas' in data && isValidNaturezasSubarea(data.subareaNaturezas))
+          || (data.area != 'naturezas' && !('subareaNaturezas' in data))
+        )
+        && isValidTipoErro(data.tipoErro)
+        && data.assunto is string && data.assunto.size() >= 1 && data.assunto.size() <= 140
+        && data.anotacao is string && data.anotacao.size() <= 500
+        && data.revisado is bool
+        && (!('feedbackMentora' in data) || (data.feedbackMentora is string && data.feedbackMentora.size() <= 600))
+        && isValidId(data.criadoPorUid)
+        && data.criadoPorPapel in ['mentora', 'aluno']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRedacao(data, alunoId) {
+      return data.keys().hasAll([
+          'alunoId',
+          'tema',
+          'dataAplicacao',
+          'semanaRef',
+          'c1',
+          'c2',
+          'c3',
+          'c4',
+          'c5',
+          'notaTotal',
+          'criadoPorUid',
+          'criadoPorPapel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'alunoId',
+          'tema',
+          'dataAplicacao',
+          'semanaRef',
+          'c1',
+          'c2',
+          'c3',
+          'c4',
+          'c5',
+          'notaTotal',
+          'feedbackMentora',
+          'criadoPorUid',
+          'criadoPorPapel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.alunoId)
+        && data.alunoId == alunoId
+        && data.tema is string && data.tema.size() >= 1 && data.tema.size() <= 200
+        && isValidDateString(data.dataAplicacao)
+        && data.semanaRef is string && data.semanaRef.size() >= 1 && data.semanaRef.size() <= 80
+        && isValidCompetenciaScore(data.c1)
+        && isValidCompetenciaScore(data.c2)
+        && isValidCompetenciaScore(data.c3)
+        && isValidCompetenciaScore(data.c4)
+        && isValidCompetenciaScore(data.c5)
+        && data.notaTotal is int
+        && data.notaTotal == (data.c1 + data.c2 + data.c3 + data.c4 + data.c5)
+        && (!('feedbackMentora' in data) || (data.feedbackMentora is string && data.feedbackMentora.size() <= 600))
+        && isValidId(data.criadoPorUid)
+        && data.criadoPorPapel in ['mentora', 'aluno']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalConfig(data) {
+      return data.keys().hasAll(['mentorPhotoDataUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['mentorPhotoDataUrl', 'updatedBy', 'updatedAt'])
+        && data.mentorPhotoDataUrl is string
+        && data.mentorPhotoDataUrl.size() <= 350000
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteMidiaSlotId(slotId) {
+      return slotId in [
+        'perfil',
+        'hero',
+        'resultados',
+        'sobre',
+        'depoimento_1',
+        'depoimento_2',
+        'depoimento_3',
+        'depoimento_4'
+      ];
+    }
+
+    function isValidSiteMidiaSlot(data, slotId) {
+      return data.keys().hasAll(['slotId', 'imageDataUrl', 'focusX', 'focusY', 'zoom', 'altText', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['slotId', 'imageDataUrl', 'focusX', 'focusY', 'zoom', 'altText', 'legenda', 'updatedBy', 'updatedAt'])
+        && isValidSiteMidiaSlotId(slotId)
+        && data.slotId == slotId
+        && data.imageDataUrl is string
+        && data.imageDataUrl.size() >= 1
+        && data.imageDataUrl.size() <= 350000
+        && data.focusX is int && data.focusX >= 0 && data.focusX <= 100
+        && data.focusY is int && data.focusY >= 0 && data.focusY <= 100
+        && (data.zoom is int || data.zoom is float) && data.zoom >= 1 && data.zoom <= 2
+        && data.altText is string && data.altText.size() <= 200
+        && (!('legenda' in data) || (data.legenda is string && data.legenda.size() <= 160))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    // Named update action gates
+    function isUpdateProfileAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'weeklyGoalLabel', 'alunoId', 'updatedAt']);
+    }
+
+    function isLogFocusTimeAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['totalFocusMinutes', 'totalFocusSessions', 'updatedAt'])
+        && incoming().totalFocusMinutes is int
+        && incoming().totalFocusSessions is int
+        && (('totalFocusMinutes' in existing())
+          ? (incoming().totalFocusMinutes >= existing().totalFocusMinutes && incoming().totalFocusMinutes - existing().totalFocusMinutes <= 180)
+          : (incoming().totalFocusMinutes >= 0 && incoming().totalFocusMinutes <= 180))
+        && (('totalFocusSessions' in existing())
+          ? (incoming().totalFocusSessions >= existing().totalFocusSessions && incoming().totalFocusSessions - existing().totalFocusSessions <= 1)
+          : (incoming().totalFocusSessions >= 0 && incoming().totalFocusSessions <= 1));
+    }
+
+    function isLinkStudentAction() {
+      return existing().email == request.auth.token.email
+        && incoming().usuarioUid == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['usuarioUid', 'updatedAt']);
+    }
+
+    function isEditMentoradoAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'nome',
+        'email',
+        'meta',
+        'focoSemanal',
+        'status',
+        'hasSeededSchedule',
+        'usuarioUid',
+        'updatedAt'
+      ]);
+    }
+
+    function isToggleBlocoAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']);
+    }
+
+    function isLinkGoogleCalendarBlocoAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'googleEventId',
+        'googleCalendarId',
+        'updatedAt'
+      ]);
+    }
+
+    function isEditBlocoAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'day',
+        'startTime',
+        'endTime',
+        'subject',
+        'title',
+        'description',
+        'category',
+        'completed',
+        'googleEventId',
+        'googleCalendarId',
+        'updatedAt'
+      ]);
+    }
+
+    function isEditSimuladoByAdminAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'semanaRef',
+        'tituloSemana',
+        'dataAplicacao',
+        'areas',
+        'fotoGabaritoDataUrl',
+        'feedbackGeral',
+        'updatedAt'
+      ]);
+    }
+
+    function isLogSimuladoAreasByStudentAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'tituloSemana',
+        'dataAplicacao',
+        'areas',
+        'fotoGabaritoDataUrl',
+        'updatedAt'
+      ]) && studentFeedbackPreservedOnUpdate();
+    }
+
+    function isEditErroByAdminAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'dataAplicacao',
+        'semanaRef',
+        'area',
+        'subareaNaturezas',
+        'tipoErro',
+        'assunto',
+        'anotacao',
+        'revisado',
+        'feedbackMentora',
+        'updatedAt'
+      ]);
+    }
+
+    function isEditErroByStudentAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'dataAplicacao',
+        'semanaRef',
+        'area',
+        'subareaNaturezas',
+        'tipoErro',
+        'assunto',
+        'anotacao',
+        'revisado',
+        'updatedAt'
+      ]) && feedbackMentoraUnchanged();
+    }
+
+    function isEditRedacaoByAdminAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'tema',
+        'dataAplicacao',
+        'semanaRef',
+        'c1',
+        'c2',
+        'c3',
+        'c4',
+        'c5',
+        'notaTotal',
+        'feedbackMentora',
+        'updatedAt'
+      ]);
+    }
+
+    function isEditRedacaoByStudentAction() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'tema',
+        'dataAplicacao',
+        'semanaRef',
+        'c1',
+        'c2',
+        'c3',
+        'c4',
+        'c5',
+        'notaTotal',
+        'updatedAt'
+      ]) && feedbackMentoraUnchanged();
+    }
+
+    // 1. Private user profiles (RBAC source of truth)
+    match /usuarios/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUsuario(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && request.auth.uid == userId && incoming().papel == 'mentora')
+          || (request.auth.uid == userId && incoming().papel == 'aluno')
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUsuario(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().papel == existing().papel
+            && incoming().email == existing().email
+            && (isUpdateProfileAction() || isLogFocusTimeAction())
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 2. Mentora's student roster (isolated per-student read, admin-only write)
+    match /mentorados/{alunoId} {
+      allow get: if isValidId(alunoId) && (
+        isAdmin()
+        || (isVerifiedUser() && (
+          existing().email == request.auth.token.email
+          || ('usuarioUid' in existing() && existing().usuarioUid == request.auth.uid)
+        ))
+      );
+
+      allow list: if isAdmin()
+        || (isVerifiedUser() && resource.data.email == request.auth.token.email);
+
+      allow create: if isAdmin()
+        && isValidId(alunoId)
+        && isValidMentorado(incoming())
+        && incoming().criadoPor == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidMentorado(incoming())
+        && incoming().criadoPor == existing().criadoPor
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && isEditMentoradoAction())
+          || isLinkStudentAction()
+        );
+
+      allow delete: if isAdmin() && isValidId(alunoId);
+    }
+
+    // 3. Weekly schedule blocks: cronogramas/{alunoId}/blocos/{blocoId}
+    match /cronogramas/{alunoId}/blocos/{blocoId} {
+      allow get: if isValidId(alunoId)
+        && isValidId(blocoId)
+        && existing().alunoId == alunoId
+        && (isAdmin() || isStudentOwnerOfAluno(alunoId));
+
+      allow list: if (isAdmin() || isStudentOwnerOfAluno(alunoId))
+        && resource.data.alunoId == alunoId;
+
+      allow create: if isAdmin()
+        && isValidId(alunoId)
+        && isValidId(blocoId)
+        && isValidBloco(incoming(), alunoId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(blocoId)
+        && isValidBloco(incoming(), alunoId)
+        && existing().alunoId == alunoId
+        && incoming().alunoId == existing().alunoId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && (isToggleBlocoAction() || isEditBlocoAction() || isLinkGoogleCalendarBlocoAction()))
+          || (isStudentOwnerOfAluno(alunoId) && (isToggleBlocoAction() || isLinkGoogleCalendarBlocoAction()))
+        );
+
+      allow delete: if isAdmin() && isValidId(alunoId) && isValidId(blocoId);
+    }
+
+    // 4. Weekly simulados per ENEM area: cronogramas/{alunoId}/simulados/{simuladoId}
+    match /cronogramas/{alunoId}/simulados/{simuladoId} {
+      allow get: if isValidId(alunoId)
+        && isValidId(simuladoId)
+        && existing().alunoId == alunoId
+        && (isAdmin() || isStudentOwnerOfAluno(alunoId));
+
+      allow list: if (isAdmin() || isStudentOwnerOfAluno(alunoId))
+        && resource.data.alunoId == alunoId;
+
+      allow create: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(simuladoId)
+        && isValidSimulado(incoming(), alunoId)
+        && incoming().criadoPorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().criadoPorPapel == 'mentora')
+          || (
+            isStudentOwnerOfAluno(alunoId)
+            && incoming().criadoPorPapel == 'aluno'
+            && (!('feedbackGeral' in incoming()) || incoming().feedbackGeral == '')
+            && studentAreaHasNoFeedback('matematica')
+            && studentAreaHasNoFeedback('naturezas')
+            && studentAreaHasNoFeedback('humanas')
+            && studentAreaHasNoFeedback('linguagens')
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(simuladoId)
+        && isValidSimulado(incoming(), alunoId)
+        && existing().alunoId == alunoId
+        && incoming().alunoId == existing().alunoId
+        && incoming().criadoPorUid == existing().criadoPorUid
+        && incoming().criadoPorPapel == existing().criadoPorPapel
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && isEditSimuladoByAdminAction())
+          || (isStudentOwnerOfAluno(alunoId) && isLogSimuladoAreasByStudentAction())
+        );
+
+      allow delete: if isAdmin() && isValidId(alunoId) && isValidId(simuladoId);
+    }
+
+    // 5. Error analysis & review: cronogramas/{alunoId}/erros/{erroId}
+    match /cronogramas/{alunoId}/erros/{erroId} {
+      allow get: if isValidId(alunoId)
+        && isValidId(erroId)
+        && existing().alunoId == alunoId
+        && (isAdmin() || isStudentOwnerOfAluno(alunoId));
+
+      allow list: if (isAdmin() || isStudentOwnerOfAluno(alunoId))
+        && resource.data.alunoId == alunoId;
+
+      allow create: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(erroId)
+        && isValidErro(incoming(), alunoId)
+        && incoming().criadoPorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().criadoPorPapel == 'mentora')
+          || (
+            isStudentOwnerOfAluno(alunoId)
+            && incoming().criadoPorPapel == 'aluno'
+            && (!('feedbackMentora' in incoming()) || incoming().feedbackMentora == '')
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(erroId)
+        && isValidErro(incoming(), alunoId)
+        && existing().alunoId == alunoId
+        && incoming().alunoId == existing().alunoId
+        && incoming().criadoPorUid == existing().criadoPorUid
+        && incoming().criadoPorPapel == existing().criadoPorPapel
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && isEditErroByAdminAction())
+          || (isStudentOwnerOfAluno(alunoId) && isEditErroByStudentAction())
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(erroId)
+        && existing().alunoId == alunoId
+        && (isAdmin() || isStudentOwnerOfAluno(alunoId));
+    }
+
+    // 6. Essays (Redação): cronogramas/{alunoId}/redacoes/{redacaoId}
+    match /cronogramas/{alunoId}/redacoes/{redacaoId} {
+      allow get: if isValidId(alunoId)
+        && isValidId(redacaoId)
+        && existing().alunoId == alunoId
+        && (isAdmin() || isStudentOwnerOfAluno(alunoId));
+
+      allow list: if (isAdmin() || isStudentOwnerOfAluno(alunoId))
+        && resource.data.alunoId == alunoId;
+
+      allow create: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(redacaoId)
+        && isValidRedacao(incoming(), alunoId)
+        && incoming().criadoPorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().criadoPorPapel == 'mentora')
+          || (
+            isStudentOwnerOfAluno(alunoId)
+            && incoming().criadoPorPapel == 'aluno'
+            && (!('feedbackMentora' in incoming()) || incoming().feedbackMentora == '')
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(redacaoId)
+        && isValidRedacao(incoming(), alunoId)
+        && existing().alunoId == alunoId
+        && incoming().alunoId == existing().alunoId
+        && incoming().criadoPorUid == existing().criadoPorUid
+        && incoming().criadoPorPapel == existing().criadoPorPapel
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && isEditRedacaoByAdminAction())
+          || (isStudentOwnerOfAluno(alunoId) && isEditRedacaoByStudentAction())
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(alunoId)
+        && isValidId(redacaoId)
+        && existing().alunoId == alunoId
+        && (isAdmin() || isStudentOwnerOfAluno(alunoId));
+    }
+
+    // 7. Public portal config (mentor photo) — readable publicly, writable only by Mentora
+    match /configuracoes/{configId} {
+      allow get: if configId == 'portal';
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && configId == 'portal'
+        && isValidPortalConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && configId == 'portal'
+        && isValidPortalConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['mentorPhotoDataUrl', 'updatedBy', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 7b. Public landing page & mentor profile media slots — public read, admin-only write
+    match /site_midia/{slotId} {
+      allow get: if isValidSiteMidiaSlotId(slotId);
+      allow list: if true;
+
+      allow create: if isAdmin()
+        && isValidSiteMidiaSlotId(slotId)
+        && isValidSiteMidiaSlot(incoming(), slotId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidSiteMidiaSlotId(slotId)
+        && isValidSiteMidiaSlot(incoming(), slotId)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidSiteMidiaSlotId(slotId);
+    }
+
+    // 8. Legacy user-scoped data retained for smooth backward compatibility
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update, delete: if false;
+
+      match /tasks/{taskId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(taskId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn()
+          && request.auth.uid == userId
+          && resource.data.ownerId == request.auth.uid;
+        allow create, update, delete: if false;
+      }
+    }
+  }
+}

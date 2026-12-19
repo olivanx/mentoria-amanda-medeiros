@@ -1,0 +1,627 @@
+{
+  "entities": {
+    "Usuario": {
+      "title": "Usuario",
+      "description": "Perfil privado de autenticação e papel (mentora ou aluno).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID do usuário autenticado no Firebase Auth.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nome": {
+          "type": "string",
+          "description": "Nome exibido no portal.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "E-mail privado do usuário.",
+          "maxLength": 200
+        },
+        "papel": {
+          "type": "string",
+          "enum": ["mentora", "aluno"],
+          "description": "Papel de acesso no portal (RBAC)."
+        },
+        "alunoId": {
+          "type": "string",
+          "description": "ID opcional do registro vinculado na coleção mentorados.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "weeklyGoalLabel": {
+          "type": "string",
+          "description": "Intenção curta da semana atual.",
+          "maxLength": 120
+        },
+        "totalFocusMinutes": {
+          "type": "integer",
+          "description": "Tempo total dedicado de estudo (em minutos) salvo pelo Pomodoro."
+        },
+        "totalFocusSessions": {
+          "type": "integer",
+          "description": "Total de ciclos de foco concluídos no Pomodoro."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de criação definida pelo servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização definida pelo servidor."
+        }
+      },
+      "required": ["uid", "nome", "email", "papel", "createdAt", "updatedAt"]
+    },
+    "Mentorado": {
+      "title": "Mentorado",
+      "description": "Cadastro de aluno acompanhado pela mentora.",
+      "type": "object",
+      "properties": {
+        "nome": {
+          "type": "string",
+          "description": "Nome completo do mentorado.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "E-mail usado para vincular a conta do aluno.",
+          "maxLength": 200
+        },
+        "meta": {
+          "type": "string",
+          "description": "Objetivo principal (ex.: Medicina UFC, ENEM 2027).",
+          "maxLength": 120
+        },
+        "focoSemanal": {
+          "type": "string",
+          "description": "Orientação curta definida pela mentora para a semana.",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ativo", "pausado"],
+          "description": "Situação do acompanhamento."
+        },
+        "hasSeededSchedule": {
+          "type": "boolean",
+          "description": "Indica se o cronograma modelo já foi carregado para este aluno."
+        },
+        "usuarioUid": {
+          "type": "string",
+          "description": "UID opcional da conta vinculada ao mentorado.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "criadoPor": {
+          "type": "string",
+          "description": "UID da mentora que criou o registro.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de criação definida pelo servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização definida pelo servidor."
+        }
+      },
+      "required": [
+        "nome",
+        "email",
+        "status",
+        "hasSeededSchedule",
+        "criadoPor",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BlocoCronograma": {
+      "title": "BlocoCronograma",
+      "description": "Bloco individual do cronograma semanal (segunda a domingo).",
+      "type": "object",
+      "properties": {
+        "alunoId": {
+          "type": "string",
+          "description": "ID do mentorado dono deste bloco.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "day": {
+          "type": "string",
+          "enum": ["seg", "ter", "qua", "qui", "sex", "sab", "dom"],
+          "description": "Dia da semana do bloco."
+        },
+        "startTime": {
+          "type": "string",
+          "description": "Horário de início (HH:mm).",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "endTime": {
+          "type": "string",
+          "description": "Horário de término (HH:mm).",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "subject": {
+          "type": "string",
+          "description": "Matéria ou área de estudo.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "description": "Título objetivo da atividade.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "description": "Descrição detalhada do que precisa ser feito.",
+          "maxLength": 400
+        },
+        "category": {
+          "type": "string",
+          "enum": ["estudo", "pratica", "revisao", "descanso"],
+          "description": "Categoria visual do bloco."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Estado de conclusão do bloco."
+        },
+        "googleEventId": {
+          "type": "string",
+          "description": "ID opcional do evento sincronizado no Google Agenda.",
+          "maxLength": 200
+        },
+        "googleCalendarId": {
+          "type": "string",
+          "description": "ID opcional da agenda dedicada no Google Agenda.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de criação definida pelo servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização definida pelo servidor."
+        }
+      },
+      "required": [
+        "alunoId",
+        "day",
+        "startTime",
+        "endTime",
+        "subject",
+        "title",
+        "description",
+        "category",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalConfig": {
+      "title": "PortalConfig",
+      "description": "Configuração pública da vitrine da mentora (como a foto exibida na página inicial).",
+      "type": "object",
+      "properties": {
+        "mentorPhotoDataUrl": {
+          "type": "string",
+          "description": "Foto redimensionada da mentora em formato JPEG data URL (até 350 KB).",
+          "maxLength": 350000
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID da mentora que atualizou a foto.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização definida pelo servidor."
+        }
+      },
+      "required": ["mentorPhotoDataUrl", "updatedBy", "updatedAt"]
+    },
+    "SiteMidiaSlot": {
+      "title": "SiteMidiaSlot",
+      "description": "Slot editável de mídia pública da landing page e foto de perfil da mentora (sincronizado em tempo real).",
+      "type": "object",
+      "properties": {
+        "slotId": {
+          "type": "string",
+          "enum": [
+            "perfil",
+            "hero",
+            "resultados",
+            "sobre",
+            "depoimento_1",
+            "depoimento_2",
+            "depoimento_3",
+            "depoimento_4"
+          ],
+          "description": "Identificador fixo do espaço visual no site."
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "description": "Imagem comprimida em formato data URL (até 350 KB).",
+          "maxLength": 350000
+        },
+        "focusX": {
+          "type": "integer",
+          "description": "Foco horizontal do recorte em porcentagem (0 a 100)."
+        },
+        "focusY": {
+          "type": "integer",
+          "description": "Foco vertical do recorte em porcentagem (0 a 100)."
+        },
+        "zoom": {
+          "type": "number",
+          "description": "Zoom do enquadramento (1.0 a 2.0)."
+        },
+        "altText": {
+          "type": "string",
+          "description": "Texto alternativo de acessibilidade da imagem.",
+          "maxLength": 200
+        },
+        "legenda": {
+          "type": "string",
+          "description": "Legenda editorial opcional.",
+          "maxLength": 160
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID da mentora que atualizou a mídia.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização definida pelo servidor."
+        }
+      },
+      "required": ["slotId", "imageDataUrl", "focusX", "focusY", "zoom", "altText", "updatedBy", "updatedAt"]
+    },
+    "SimuladoSemanal": {
+      "title": "SimuladoSemanal",
+      "description": "Registro semanal de simulado dividido de forma independente nas 4 áreas do ENEM (base 45 questões cada), compatível com histórico anterior.",
+      "type": "object",
+      "properties": {
+        "alunoId": {
+          "type": "string",
+          "description": "ID do mentorado dono deste simulado.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "semanaRef": {
+          "type": "string",
+          "description": "Referência da semana (ex.: 2026-W51 ou 2026-12-14).",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tituloSemana": {
+          "type": "string",
+          "description": "Identificação opcional do simulado (ex.: Simulado SAS #4).",
+          "maxLength": 120
+        },
+        "dataAplicacao": {
+          "type": "string",
+          "description": "Data de aplicação no formato YYYY-MM-DD.",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "totalPorArea": {
+          "type": "integer",
+          "description": "Base fixa de questões por área do ENEM (45)."
+        },
+        "areas": {
+          "type": "object",
+          "description": "Mapa com chaves opcionais matematica, naturezas, humanas e linguagens; cada item guarda acertos (0–45), faixa, erros ({ descuido, conteudo, interpretacao, emocional } somando 45 - acertos), subareasNaturezas opcional (biologia, quimica, fisica) apenas em naturezas, observacaoErros opcional (<=280) e feedback opcional da mentora."
+        },
+        "fotoGabaritoDataUrl": {
+          "type": "string",
+          "description": "Foto opcional do gabarito ou caderno de prova em data URL JPEG (até 350 KB), liberada apenas após o detalhamento completo dos erros.",
+          "maxLength": 350000
+        },
+        "feedbackGeral": {
+          "type": "string",
+          "description": "Orientação geral da mentora para a semana.",
+          "maxLength": 600
+        },
+        "criadoPorUid": {
+          "type": "string",
+          "description": "UID do usuário que criou o registro.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "criadoPorPapel": {
+          "type": "string",
+          "enum": ["mentora", "aluno"],
+          "description": "Papel de quem registrou inicialmente o simulado."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de criação definida pelo servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização definida pelo servidor."
+        }
+      },
+      "required": [
+        "alunoId",
+        "semanaRef",
+        "totalPorArea",
+        "areas",
+        "criadoPorUid",
+        "criadoPorPapel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ErroRevisao": {
+      "title": "ErroRevisao",
+      "description": "Registro individual de erro de simulado com área, subárea de Naturezas obrigatória, classificação e anotação de revisão.",
+      "type": "object",
+      "properties": {
+        "alunoId": {
+          "type": "string",
+          "description": "ID do mentorado dono do registro.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dataAplicacao": {
+          "type": "string",
+          "description": "Data do erro/simulado (YYYY-MM-DD).",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "semanaRef": {
+          "type": "string",
+          "description": "Referência da semana (ex.: 2026-W51).",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "area": {
+          "type": "string",
+          "enum": ["matematica", "naturezas", "humanas", "linguagens"],
+          "description": "Área do ENEM."
+        },
+        "subareaNaturezas": {
+          "type": "string",
+          "enum": ["biologia", "quimica", "fisica"],
+          "description": "Subárea obrigatória quando a área for Naturezas."
+        },
+        "tipoErro": {
+          "type": "string",
+          "enum": ["desatencao", "descuido", "conteudo", "interpretacao"],
+          "description": "Categoria do erro cometido."
+        },
+        "assunto": {
+          "type": "string",
+          "description": "Assunto ou tópico da questão.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "anotacao": {
+          "type": "string",
+          "description": "Breve anotação de como revisar.",
+          "maxLength": 500
+        },
+        "revisado": {
+          "type": "boolean",
+          "description": "Indica se o erro já foi revisado."
+        },
+        "feedbackMentora": {
+          "type": "string",
+          "description": "Comentário opcional da mentora.",
+          "maxLength": 600
+        },
+        "criadoPorUid": {
+          "type": "string",
+          "description": "UID de quem criou o registro.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "criadoPorPapel": {
+          "type": "string",
+          "enum": ["mentora", "aluno"],
+          "description": "Papel de quem criou o registro."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de criação definida pelo servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização definida pelo servidor."
+        }
+      },
+      "required": [
+        "alunoId",
+        "dataAplicacao",
+        "semanaRef",
+        "area",
+        "tipoErro",
+        "assunto",
+        "anotacao",
+        "revisado",
+        "criadoPorUid",
+        "criadoPorPapel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RedacaoSemanal": {
+      "title": "RedacaoSemanal",
+      "description": "Redação do ENEM com tema, data/semana, notas das 5 competências (0–200), soma total automática (0–1000) e feedback da mentora.",
+      "type": "object",
+      "properties": {
+        "alunoId": {
+          "type": "string",
+          "description": "ID do mentorado dono da redação.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tema": {
+          "type": "string",
+          "description": "Tema da redação.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "dataAplicacao": {
+          "type": "string",
+          "description": "Data da redação (YYYY-MM-DD).",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "semanaRef": {
+          "type": "string",
+          "description": "Referência da semana (ex.: 2026-W51).",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "c1": {
+          "type": "integer",
+          "description": "Competência 1 (0–200)."
+        },
+        "c2": {
+          "type": "integer",
+          "description": "Competência 2 (0–200)."
+        },
+        "c3": {
+          "type": "integer",
+          "description": "Competência 3 (0–200)."
+        },
+        "c4": {
+          "type": "integer",
+          "description": "Competência 4 (0–200)."
+        },
+        "c5": {
+          "type": "integer",
+          "description": "Competência 5 (0–200)."
+        },
+        "notaTotal": {
+          "type": "integer",
+          "description": "Soma automática C1 + C2 + C3 + C4 + C5 (0–1000)."
+        },
+        "feedbackMentora": {
+          "type": "string",
+          "description": "Comentário opcional da mentora.",
+          "maxLength": 600
+        },
+        "criadoPorUid": {
+          "type": "string",
+          "description": "UID de quem criou o registro.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "criadoPorPapel": {
+          "type": "string",
+          "enum": ["mentora", "aluno"],
+          "description": "Papel de quem criou o registro."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de criação definida pelo servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data da última atualização definida pelo servidor."
+        }
+      },
+      "required": [
+        "alunoId",
+        "tema",
+        "dataAplicacao",
+        "semanaRef",
+        "c1",
+        "c2",
+        "c3",
+        "c4",
+        "c5",
+        "notaTotal",
+        "criadoPorUid",
+        "criadoPorPapel",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/usuarios/{userId}": {
+      "schema": {
+        "$ref": "#/entities/Usuario"
+      },
+      "description": "Perfis privados dos usuários autenticados (mentora ou aluno)."
+    },
+    "/mentorados/{alunoId}": {
+      "schema": {
+        "$ref": "#/entities/Mentorado"
+      },
+      "description": "Lista de alunos acompanhados pela mentora; leitura isolada para o próprio aluno."
+    },
+    "/cronogramas/{alunoId}/blocos/{blocoId}": {
+      "schema": {
+        "$ref": "#/entities/BlocoCronograma"
+      },
+      "description": "Blocos semanais (seg a dom) do cronograma de cada aluno."
+    },
+    "/cronogramas/{alunoId}/simulados/{simuladoId}": {
+      "schema": {
+        "$ref": "#/entities/SimuladoSemanal"
+      },
+      "description": "Registros semanais de simulados independentes nas 4 áreas do ENEM (45 questões cada) e sistema de faixas."
+    },
+    "/cronogramas/{alunoId}/erros/{erroId}": {
+      "schema": {
+        "$ref": "#/entities/ErroRevisao"
+      },
+      "description": "Análise e revisão de erros dos simulados por área, subárea de Naturezas e tipo de erro."
+    },
+    "/cronogramas/{alunoId}/redacoes/{redacaoId}": {
+      "schema": {
+        "$ref": "#/entities/RedacaoSemanal"
+      },
+      "description": "Histórico de redações do ENEM com notas das 5 competências e nota geral automática."
+    },
+    "/configuracoes/{configId}": {
+      "schema": {
+        "$ref": "#/entities/PortalConfig"
+      },
+      "description": "Configuração pública do portal (foto da mentora), editável somente pela mentora."
+    },
+    "/site_midia/{slotId}": {
+      "schema": {
+        "$ref": "#/entities/SiteMidiaSlot"
+      },
+      "description": "Slots de fotos públicas da landing page e foto de perfil da mentora, com leitura pública e escrita restrita à mentora."
+    }
+  }
+}
