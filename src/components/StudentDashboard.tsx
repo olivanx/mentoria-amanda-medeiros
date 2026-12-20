@@ -4,13 +4,16 @@ import {
   Award,
   CalendarDays,
   Check,
+  Download,
   Feather,
   LayoutDashboard,
   Loader2,
   LogOut,
   MailCheck,
   RefreshCw,
+  Share,
   Timer,
+  X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -55,6 +58,11 @@ import {
 } from './StudentPanoramaSection';
 import { GoogleCalendarSyncCard } from './GoogleCalendarSyncCard';
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
 interface StudentDashboardProps {
   user: User;
   usuario: Usuario;
@@ -71,6 +79,24 @@ type StatusFilter = 'todas' | 'pendentes' | 'concluidas';
 function getCurrentDayKey(): DayKey {
   const jsDay = new Date().getDay();
   return (['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'] as DayKey[])[jsDay] ?? 'seg';
+}
+
+function isStandaloneDisplayMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return (
+    Boolean(nav.standalone) ||
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches
+  );
+}
+
+function isIosSafariDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent;
+  const isIos = /iPad|iPhone|iPod/.test(ua);
+  const isWebKit = /WebKit/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+  return isIos && isWebKit;
 }
 
 export function StudentDashboard({
@@ -119,6 +145,12 @@ export function StudentDashboard({
   const [emailFeedback, setEmailFeedback] = useState('');
   const [signingOut, setSigningOut] = useState(false);
 
+  // PWA install shortcut state
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => isStandaloneDisplayMode());
+  const [showIosInstallModal, setShowIosInstallModal] = useState(false);
+  const [installingPwa, setInstallingPwa] = useState(false);
+
   const isEmailVerified = isPreview || user.emailVerified;
 
   const firstName = useMemo(() => {
@@ -126,6 +158,66 @@ export function StudentDashboard({
       previewMentorado?.nome || mentorado?.nome || usuario.nome || user.displayName || 'você';
     return raw.trim().split(' ')[0];
   }, [previewMentorado?.nome, mentorado?.nome, usuario.nome, user.displayName]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const syncInstalledState = () => {
+      const installed = isStandaloneDisplayMode();
+      setIsInstalled(installed);
+      if (installed) {
+        setDeferredPrompt(null);
+        setShowIosInstallModal(false);
+      }
+    };
+
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setDeferredPrompt(event as BeforeInstallPromptEvent);
+    };
+
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+      setShowIosInstallModal(false);
+    };
+
+    const mediaQuery = window.matchMedia('(display-mode: standalone)');
+    syncInstalledState();
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    mediaQuery.addEventListener('change', syncInstalledState);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      mediaQuery.removeEventListener('change', syncInstalledState);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (isInstalled) return;
+    setActionError('');
+
+    if (deferredPrompt) {
+      setInstallingPwa(true);
+      try {
+        await deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        if (choice.outcome === 'accepted') {
+          setDeferredPrompt(null);
+        }
+      } catch {
+        setShowIosInstallModal(true);
+      } finally {
+        setInstallingPwa(false);
+      }
+      return;
+    }
+
+    setShowIosInstallModal(true);
+  };
 
   useEffect(() => {
     let active = true;
@@ -517,19 +609,38 @@ export function StudentDashboard({
               </nav>
             )}
 
-            <button
-              type="button"
-              onClick={isPreview && onExitPreview ? onExitPreview : handleSignOut}
-              disabled={signingOut}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#292524] px-4 text-xs font-medium text-white transition-all hover:bg-stone-700 disabled:opacity-70"
-            >
-              {signingOut ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <LogOut className="h-3.5 w-3.5" />
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {!isInstalled && !isPreview && (
+                <button
+                  type="button"
+                  onClick={() => void handleInstallClick()}
+                  disabled={installingPwa}
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#FFB7B2]/80 bg-[#FFE4E1]/70 px-3 text-xs font-medium text-[#292524] transition-all hover:bg-[#FFB7B2]/45 disabled:opacity-70"
+                  title="Instalar aplicativo no celular"
+                >
+                  {installingPwa ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5 text-[#C86660]" />
+                  )}
+                  <span className="hidden sm:inline">Instalar app</span>
+                </button>
               )}
-              {isPreview ? 'Fechar prévia' : 'Sair'}
-            </button>
+
+              <button
+                type="button"
+                onClick={isPreview && onExitPreview ? onExitPreview : handleSignOut}
+                disabled={signingOut}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#292524] px-4 text-xs font-medium text-white transition-all hover:bg-stone-700 disabled:opacity-70"
+              >
+                {signingOut ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="h-3.5 w-3.5" />
+                )}
+                {isPreview ? 'Fechar prévia' : 'Sair'}
+              </button>
+            </div>
           </div>
 
           {/* Mobile / Tablet horizontal scrolling topic pills */}
@@ -735,6 +846,7 @@ export function StudentDashboard({
                   </p>
                   <h1 className="mt-1 text-2xl font-normal tracking-tight text-[#292524] sm:text-3xl">
                     Modo <span className="font-hand text-[1.28em] text-[#D97872]">Foco</span>
+
                   </h1>
                   <p className="mt-1 text-sm text-[#78716C]">
                     Cada ciclo concluído é salvo automaticamente no seu Panorama semanal.
@@ -904,6 +1016,70 @@ export function StudentDashboard({
         onClose={() => setDetailTask(null)}
         onToggleComplete={(task) => void handleToggleComplete(task)}
       />
+
+      {showIosInstallModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pwa-install-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#292524]/40 p-4 backdrop-blur-xs sm:items-center"
+        >
+          <div className="w-full max-w-sm rounded-[2rem] bg-white p-6 text-[#292524] shadow-soft-lg">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/icon-192.png"
+                  alt="Mentoria Amanda Medeiros"
+                  className="h-11 w-11 rounded-2xl object-cover ring-1 ring-stone-200"
+                />
+                <div>
+                  <h2 id="pwa-install-title" className="text-base font-medium">
+                    Instalar aplicativo
+                  </h2>
+                  <p className="text-xs text-[#78716C]">Mentoria Amanda Medeiros</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowIosInstallModal(false)}
+                aria-label="Fechar instruções de instalação"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[#78716C] hover:bg-stone-100 hover:text-[#292524]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-4 text-sm leading-relaxed text-[#78716C]">
+              {isIosSafariDevice()
+                ? 'No iPhone ou iPad (Safari), adicione o portal à tela inicial em dois toques:'
+                : 'Se o botão automático não abrir neste navegador, adicione o atalho pelo menu:'}
+            </p>
+
+            <ol className="mt-3 space-y-2.5 text-sm text-[#292524]">
+              <li className="flex items-center gap-2.5 rounded-2xl bg-[#FDFCF8] px-3.5 py-2.5 ring-1 ring-stone-200/70">
+                <Share className="h-4 w-4 shrink-0 text-[#D97872]" />
+                <span>
+                  Toque em <strong>Compartilhar</strong> (ou no menu <strong>⋮</strong> do navegador).
+                </span>
+              </li>
+              <li className="flex items-center gap-2.5 rounded-2xl bg-[#FDFCF8] px-3.5 py-2.5 ring-1 ring-stone-200/70">
+                <Download className="h-4 w-4 shrink-0 text-[#5F8762]" />
+                <span>
+                  Escolha <strong>Adicionar à Tela de Início</strong> / <strong>Instalar app</strong>.
+                </span>
+              </li>
+            </ol>
+
+            <button
+              type="button"
+              onClick={() => setShowIosInstallModal(false)}
+              className="mt-5 h-10 w-full rounded-full bg-[#292524] text-sm font-medium text-white hover:bg-stone-700"
+            >
+              Entendi
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
