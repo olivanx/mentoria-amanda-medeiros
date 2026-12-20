@@ -22,7 +22,6 @@ import { LandingPage } from './components/LandingPage';
 import { MentorDashboard } from './components/MentorDashboard';
 import { StudentDashboard } from './components/StudentDashboard';
 import { AuthModal, type AuthMode } from './components/AuthModal';
-import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 
 type ActiveView = 'landing' | 'dashboard';
 
@@ -224,8 +223,6 @@ export default function App() {
           onClose={() => setAuthModalOpen(false)}
           onAuthenticated={handleAuthenticated}
         />
-
-        <FloatingWhatsApp />
       </div>
     </ErrorBoundary>
   );

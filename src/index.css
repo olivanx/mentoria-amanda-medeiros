@@ -77,7 +77,7 @@
   border-color: rgba(41, 37, 36, 0.11);
 }
 
-/* Liquid Glass surfaces (navbar, topic pills, modals, floating WhatsApp) */
+/* Liquid Glass surfaces (navbar, topic pills, modals) */
 .glass-bar {
   background-color: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(18px) saturate(150%);
@@ -108,26 +108,9 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.75);
 }
 
-.glass-fab {
-  background-color: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  box-shadow:
-    0 12px 30px -8px rgba(41, 37, 36, 0.18),
-    0 2px 6px rgba(41, 37, 36, 0.06),
-    0 0 0 1px rgba(41, 37, 36, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.75);
-}
-
-.glass-fab:hover {
-  background-color: rgba(232, 239, 232, 0.90);
-}
-
 /* Readable fallback when a browser/webview disables backdrop-filter */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass-bar,
-  .glass-fab {
+  .glass-bar {
     background-color: rgba(255, 255, 255, 0.96);
   }
   .glass-modal {
