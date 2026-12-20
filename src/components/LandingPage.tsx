@@ -710,7 +710,7 @@ export function LandingPage({
       {/* Quiet Footer */}
       <footer className="border-t border-stone-200/60 px-6 pt-12 pb-28 sm:pb-14">
         <div className="mx-auto flex max-w-5xl flex-col items-center gap-7 text-xs text-[#78716C]">
-          <SocialPillButtons compact />
+          <SocialPillButtons variant="compact" />
 
           <div className="flex w-full flex-col items-center justify-between gap-4 sm:flex-row">
             <div className="flex items-center gap-2">

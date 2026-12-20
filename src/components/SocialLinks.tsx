@@ -38,35 +38,43 @@ export function InstagramIcon({ className = 'h-4 w-4' }: { className?: string })
 }
 
 interface SocialPillButtonsProps {
-  compact?: boolean;
+  variant?: 'default' | 'compact' | 'navbar';
   className?: string;
 }
 
-export function SocialPillButtons({ compact = false, className = '' }: SocialPillButtonsProps) {
-  const baseClass = compact
-    ? 'inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 text-xs font-medium shadow-soft transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2'
-    : 'inline-flex h-11 min-h-[44px] shrink-0 items-center justify-center gap-2.5 whitespace-nowrap rounded-full px-6 text-sm font-medium shadow-soft transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2';
+const pillSizes = {
+  default: 'h-11 gap-2.5 px-6 text-sm',
+  compact: 'h-10 gap-2 px-4 text-xs',
+  navbar: 'h-11 min-w-11 gap-2 px-3 text-sm lg:px-0',
+};
+
+export function SocialPillButtons({ variant = 'default', className }: SocialPillButtonsProps) {
+  const inNavbar = variant === 'navbar';
+  const baseClass = `inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full font-medium shadow-soft transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 ${pillSizes[variant]}`;
+  const iconSize = variant === 'compact' ? 'h-3.5 w-3.5' : 'h-4 w-4';
 
   return (
-    <div className={`flex flex-wrap items-center justify-center gap-3 ${className}`}>
+    <div className={`flex-wrap items-center justify-center ${inNavbar ? 'gap-2' : 'gap-3'} ${className ?? 'flex'}`}>
       <a
         href={SOCIAL_LINKS.whatsapp}
         target="_blank"
         rel="noopener noreferrer"
+        title={inNavbar ? 'WhatsApp' : undefined}
         className={`${baseClass} bg-[#E8EFE8] text-[#292524] hover:bg-[#DAE5DA] focus-visible:outline-[#4F614F]`}
       >
-        <WhatsAppIcon className={compact ? 'h-3.5 w-3.5 text-[#3F513F]' : 'h-4 w-4 text-[#3F513F]'} />
-        <span>Falar no WhatsApp</span>
+        <WhatsAppIcon className={`${iconSize} text-[#3F513F]`} />
+        <span className={inNavbar ? 'lg:sr-only' : undefined}>{inNavbar ? 'WhatsApp' : 'Falar no WhatsApp'}</span>
       </a>
 
       <a
         href={SOCIAL_LINKS.instagram}
         target="_blank"
         rel="noopener noreferrer"
+        title={inNavbar ? 'Instagram' : undefined}
         className={`${baseClass} bg-[#EFEDF4] text-[#292524] hover:bg-[#E4E0ED] focus-visible:outline-[#574E6B]`}
       >
-        <InstagramIcon className={compact ? 'h-3.5 w-3.5 text-[#574E6B]' : 'h-4 w-4 text-[#574E6B]'} />
-        <span>Seguir no Instagram</span>
+        <InstagramIcon className={`${iconSize} text-[#574E6B]`} />
+        <span className={inNavbar ? 'lg:sr-only' : undefined}>{inNavbar ? 'Instagram' : 'Seguir no Instagram'}</span>
       </a>
     </div>
   );
