@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Camera,
   Check,
+  Download,
   Eye,
   Feather,
   LayoutDashboard,
@@ -15,9 +16,11 @@ import {
   PlayCircle,
   Plus,
   Search,
+  Share,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -96,6 +99,11 @@ import {
 } from '../services/turmaAnalyticsService';
 import { MentorVisaoGeralSection } from './MentorVisaoGeralSection';
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
 interface MentorDashboardProps {
   user: User;
   usuario: Usuario;
@@ -130,6 +138,24 @@ function getCurrentDayKey(): DayKey {
 function getNextDayKey(day: DayKey): DayKey {
   const idx = DAYS_OF_WEEK.findIndex((d) => d.key === day);
   return DAYS_OF_WEEK[(idx + 1) % DAYS_OF_WEEK.length].key;
+}
+
+function isStandaloneDisplayMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return (
+    Boolean(nav.standalone) ||
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches
+  );
+}
+
+function isIosSafariDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent;
+  const isIos = /iPad|iPhone|iPod/.test(ua);
+  const isWebKit = /WebKit/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+  return isIos && isWebKit;
 }
 
 type UndoEntry =
@@ -199,6 +225,12 @@ export function MentorDashboard({
     reminderMinutes: 15,
   });
 
+  // PWA install shortcut state
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => isStandaloneDisplayMode());
+  const [showIosInstallModal, setShowIosInstallModal] = useState(false);
+  const [installingPwa, setInstallingPwa] = useState(false);
+
   const selectedMentorado = useMemo(
     () => mentorados.find((m) => m.id === selectedMentoradoId) ?? null,
     [mentorados, selectedMentoradoId],
@@ -216,6 +248,66 @@ export function MentorDashboard({
         (item.meta || '').toLowerCase().includes(q),
     );
   }, [mentorados, searchTerm]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const syncInstalledState = () => {
+      const installed = isStandaloneDisplayMode();
+      setIsInstalled(installed);
+      if (installed) {
+        setDeferredPrompt(null);
+        setShowIosInstallModal(false);
+      }
+    };
+
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setDeferredPrompt(event as BeforeInstallPromptEvent);
+    };
+
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+      setShowIosInstallModal(false);
+    };
+
+    const mediaQuery = window.matchMedia('(display-mode: standalone)');
+    syncInstalledState();
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    mediaQuery.addEventListener('change', syncInstalledState);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      mediaQuery.removeEventListener('change', syncInstalledState);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (isInstalled) return;
+    setErrorMessage('');
+
+    if (deferredPrompt) {
+      setInstallingPwa(true);
+      try {
+        await deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        if (choice.outcome === 'accepted') {
+          setDeferredPrompt(null);
+        }
+      } catch {
+        setShowIosInstallModal(true);
+      } finally {
+        setInstallingPwa(false);
+      }
+      return;
+    }
+
+    setShowIosInstallModal(true);
+  };
 
   const refreshTurma = useCallback(async (roster: Mentorado[]) => {
     if (roster.length === 0) {
@@ -302,7 +394,7 @@ export function MentorDashboard({
         if (!active) return;
         setMentorados(list);
         if (list.length > 0) {
-          setSelectedMentoradoId((prev) => prev && list.some((m) => m.id === prev) ? prev : list[0].id);
+          setSelectedMentoradoId((prev) => (prev && list.some((m) => m.id === prev) ? prev : list[0].id));
         }
       } catch (err) {
         if (!active) return;
@@ -844,7 +936,6 @@ export function MentorDashboard({
     }
   };
 
-
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
@@ -945,907 +1036,4 @@ export function MentorDashboard({
                   type="button"
                   onClick={() => {
                     setSlotPreset(null);
-                    setEditingTask(task);
-                    setTaskModalOpen(true);
-                  }}
-                  aria-label={`Editar "${task.title}"`}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-stone-400 transition-colors hover:bg-stone-100 hover:text-[#292524]"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteTaskId(task.id)}
-                  aria-label={`Excluir "${task.title}"`}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-stone-400 transition-colors hover:bg-[#FFE4E1]/70 hover:text-[#7C3E3B]"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </article>
-    );
-  };
-
-  return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#F3EFE8] pb-28 sm:pb-24">
-      <div
-        aria-hidden="true"
-        className="animate-float-blob pointer-events-none fixed -top-24 -left-24 h-80 w-80 rounded-full bg-[#FFE4E1]/40 blur-[100px]"
-      />
-      <div
-        aria-hidden="true"
-        className="animate-float-blob-delayed pointer-events-none fixed top-40 -right-24 h-80 w-80 rounded-full bg-[#E6E6FA]/45 blur-[100px]"
-      />
-
-      {/* Sticky Floating Top Pill Header */}
-      <header className="sticky top-0 z-30 px-3 pt-3 sm:px-4 sm:pt-4">
-        <div className="glass-bar mx-auto max-w-7xl rounded-[1.75rem] px-3 sm:rounded-full sm:px-4">
-          <div className="flex h-14 items-center justify-between gap-2 sm:gap-3">
-            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-              <button
-                type="button"
-                onClick={onBackToHome}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium text-[#78716C] transition-colors hover:bg-stone-100 hover:text-[#292524]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Início</span>
-              </button>
-              <span className="flex items-center gap-2 whitespace-nowrap text-sm font-medium text-[#292524]">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FFB7B2]">
-                  <span className="h-2 w-2 rounded-full bg-white" />
-                </span>
-                <span>Painel da Mentora</span>
-              </span>
-            </div>
-
-            {/* Desktop Inline Top Topic Pills */}
-            <nav
-              aria-label="Navegação do painel da mentora"
-              className="glass-pill-rail hidden items-center gap-1 rounded-full p-1 lg:flex"
-            >
-              {MENTOR_TOPICS.map((topic) => {
-                const isActive = activeTopic === topic.id;
-                return (
-                  <button
-                    key={topic.id}
-                    type="button"
-                    onClick={() => setActiveTopic(topic.id)}
-                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-all xl:px-3.5 ${
-                      isActive
-                        ? 'bg-[#292524] text-white shadow-soft'
-                        : 'text-[#78716C] hover:bg-stone-100/80 hover:text-[#292524]'
-                    }`}
-                  >
-                    {topic.id === 'visao-geral' && <LayoutDashboard className="h-3.5 w-3.5" />}
-                    {topic.id === 'alunos' && <Users className="h-3.5 w-3.5" />}
-                    {topic.id === 'cronogramas' && <CalendarDays className="h-3.5 w-3.5" />}
-                    {topic.id === 'simulados' && <Award className="h-3.5 w-3.5" />}
-                    {topic.id === 'redacoes' && <Feather className="h-3.5 w-3.5" />}
-                    <span>{topic.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </nav>
-
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => setMediaModalOpen(true)}
-                title="Gerenciar fotos de perfil e da página inicial"
-                aria-label="Gerenciar fotos do site"
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-stone-200 bg-white px-2.5 text-xs font-medium text-[#292524] transition-colors hover:border-[#FFB7B2] hover:bg-[#FFE4E1]/25 sm:h-10 sm:px-3.5"
-              >
-                <span className="h-5 w-5 shrink-0 overflow-hidden rounded-full bg-[#FFE4E1]/60 ring-1 ring-stone-200/70">
-                  <img
-                    src={mentorPhotoUrl}
-                    alt=""
-                    className="h-full w-full object-cover"
-                    style={getMediaTransformStyle(siteMedia.perfil, 50, 20)}
-                  />
-                </span>
-                <Camera className="h-3.5 w-3.5 text-[#78716C]" />
-                <span>Fotos</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSignOut}
-                disabled={signingOut}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#292524] px-3.5 text-xs font-medium text-white transition-colors hover:bg-stone-700 disabled:opacity-70 sm:h-10 sm:px-4"
-              >
-                {signingOut ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <LogOut className="h-3.5 w-3.5" />
-                )}
-                <span className="hidden sm:inline">Sair</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Mobile / Tablet Scrollable Topic Pills */}
-          <nav
-            aria-label="Tópicos do painel da mentora"
-            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto border-t border-stone-200/50 py-2 lg:hidden"
-          >
-            {MENTOR_TOPICS.map((topic) => {
-              const isActive = activeTopic === topic.id;
-              return (
-                <button
-                  key={topic.id}
-                  type="button"
-                  onClick={() => setActiveTopic(topic.id)}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-all ${
-                    isActive
-                      ? 'bg-[#292524] text-white shadow-soft'
-                      : 'bg-[#FDFCF8] text-[#78716C] ring-1 ring-stone-200/70 hover:text-[#292524]'
-                  }`}
-                >
-                  {topic.id === 'visao-geral' && <LayoutDashboard className="h-3.5 w-3.5" />}
-                  {topic.id === 'alunos' && <Users className="h-3.5 w-3.5" />}
-                  {topic.id === 'cronogramas' && <CalendarDays className="h-3.5 w-3.5" />}
-                  {topic.id === 'simulados' && <Award className="h-3.5 w-3.5" />}
-                  {topic.id === 'redacoes' && <Feather className="h-3.5 w-3.5" />}
-                  <span>{topic.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      </header>
-
-      <main className="relative z-10 mx-auto max-w-7xl px-4 pt-7 sm:px-6 sm:pt-10">
-        {/* Contextual Calm Page Greeting */}
-        <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <h1 className="text-[clamp(1.9rem,3.6vw,2.6rem)] leading-tight font-normal tracking-[-0.025em] text-[#292524]">
-              {activeTopic === 'visao-geral' && (
-                <>
-                  Olá, <span className="font-hand text-[1.28em] text-[#D97872]">Amanda</span>
-                </>
-              )}
-              {activeTopic === 'alunos' && 'Alunos & Vínculos'}
-              {activeTopic === 'cronogramas' && 'Cronogramas'}
-              {activeTopic === 'simulados' && 'Simulados & Erros'}
-              {activeTopic === 'redacoes' && 'Redações'}
-            </h1>
-            <p className="mt-1 text-sm text-[#78716C]">
-              {activeTopic === 'visao-geral' &&
-                'Acompanhamento comparativo da turma em simulados, redações e aderência semanal.'}
-              {activeTopic === 'alunos' &&
-                'Gerencie cadastros, status de acompanhamento e acesse a visão isolada de cada mentorado.'}
-              {activeTopic === 'cronogramas' &&
-                'Edite blocos e a grade semanal sincronizada de segunda a domingo, das 06:00 às 22:00.'}
-              {activeTopic === 'simulados' &&
-                'Consulte faixas por área, lance resultados semanais e acompanhe a revisão obrigatória de erros.'}
-              {activeTopic === 'redacoes' &&
-                'Corrija redações, registre notas por competência C1–C5 e acompanhe a evolução.'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-            {activeTopic !== 'visao-geral' && activeTopic !== 'alunos' && selectedMentorado && (
-              <button
-                type="button"
-                onClick={() => setPreviewAsStudent(true)}
-                className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-stone-200 bg-white px-4 text-xs font-medium text-[#292524] shadow-soft transition-colors hover:bg-stone-50"
-              >
-                <Eye className="h-3.5 w-3.5 text-[#78716C]" />
-                Ver como aluno
-              </button>
-            )}
-            {(activeTopic === 'visao-geral' || activeTopic === 'alunos') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingMentorado(null);
-                  setMentoradoModalOpen(true);
-                }}
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#292524] px-6 text-sm font-medium text-white shadow-soft transition-transform hover:scale-[1.02]"
-              >
-                <UserPlus className="h-4 w-4" />
-                Novo aluno
-              </button>
-            )}
-          </div>
-        </div>
-
-        {statusNotice && (
-          <p
-            role="status"
-            className="mb-5 rounded-2xl bg-[#E8EFE8] px-5 py-3 text-sm font-medium text-[#3F513F]"
-          >
-            {statusNotice}
-          </p>
-        )}
-
-        {errorMessage && (
-          <p
-            role="alert"
-            className="mb-5 rounded-2xl bg-[#FFE4E1]/75 px-5 py-3 text-sm text-[#7C3E3B]"
-          >
-            {errorMessage}
-          </p>
-        )}
-
-        {/* TOPIC 1: VISÃO GERAL (Multi-Student Analytics) */}
-        {activeTopic === 'visao-geral' && (
-          <MentorVisaoGeralSection
-            snapshots={turmaSnapshots}
-            loading={loadingRoster || loadingTurma}
-            errorMessage={turmaError}
-            onRefresh={() => void refreshTurma(mentorados)}
-            onOpenCronograma={(alunoId) => openStudentTopic(alunoId, 'cronogramas')}
-            onOpenSimulados={(alunoId) => openStudentTopic(alunoId, 'simulados')}
-            onOpenRedacoes={(alunoId) => openStudentTopic(alunoId, 'redacoes')}
-            onPreviewStudent={openStudentPreview}
-            onGoToAlunos={() => setActiveTopic('alunos')}
-            onNewStudent={() => {
-              setEditingMentorado(null);
-              setMentoradoModalOpen(true);
-            }}
-          />
-        )}
-
-        {/* TOPIC 2: ALUNOS & VÍNCULOS */}
-        {activeTopic === 'alunos' && (
-          <section className="space-y-5">
-            <div className="flex flex-col justify-between gap-3 rounded-[2rem] bg-white p-4 shadow-soft sm:flex-row sm:items-center sm:px-6">
-              <div className="relative flex-1 sm:max-w-md">
-                <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-stone-400" />
-                <input
-                  type="search"
-                  value={searchTerm}
-                  onChange={(event) => setSearchTerm(event.target.value)}
-                  placeholder="Buscar por nome, e-mail ou meta..."
-                  className="h-10 w-full rounded-full border border-stone-200/80 bg-[#FDFCF8] pr-4 pl-10 text-sm text-[#292524] placeholder:text-stone-400 focus:border-[#FFB7B2] focus:outline-none"
-                />
-              </div>
-              <p className="text-xs text-[#78716C] tabular-nums">
-                {mentorados.filter((m) => m.status === 'ativo').length} ativos · {mentorados.length}{' '}
-                {mentorados.length === 1 ? 'cadastrado' : 'cadastrados'}
-              </p>
-            </div>
-
-            {loadingRoster ? (
-              <div className="flex items-center justify-center rounded-[2.25rem] bg-white py-20 shadow-soft">
-                <Loader2 className="h-6 w-6 animate-spin text-[#FFB7B2]" />
-              </div>
-            ) : filteredMentorados.length === 0 ? (
-              <div className="rounded-[2.5rem] bg-white px-6 py-20 text-center shadow-soft">
-                <p className="font-hand text-4xl text-stone-400">
-                  {mentorados.length === 0 ? 'nenhum aluno ainda' : 'nada encontrado'}
-                </p>
-                <p className="mx-auto mt-3 max-w-md text-sm text-[#78716C]">
-                  {mentorados.length === 0
-                    ? 'Cadastre seu primeiro mentorado pelo e-mail para liberar o cronograma, simulados e redações.'
-                    : 'Tente buscar por outro nome, e-mail ou meta.'}
-                </p>
-                {mentorados.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingMentorado(null);
-                      setMentoradoModalOpen(true);
-                    }}
-                    className="mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-[#FFB7B2] px-6 text-sm font-medium text-[#292524] shadow-soft hover:bg-[#FFA6A0]"
-                  >
-                    <UserPlus className="h-4 w-4" />
-                    Criar primeiro aluno
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {filteredMentorados.map((aluno) => {
-                  const color = studentColorMap[aluno.id];
-                  const snap = turmaSnapshots.find((s) => s.aluno.id === aluno.id);
-                  const confirming = confirmDeleteStudentId === aluno.id;
-                  const toggling = togglingStatusId === aluno.id;
-
-                  return (
-                    <article
-                      key={aluno.id}
-                      className="flex flex-col justify-between rounded-[2rem] bg-white p-5 shadow-soft transition-all hover:-translate-y-0.5"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span
-                              className="h-3.5 w-3.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: color?.strokeHex ?? '#D97872' }}
-                            />
-                            <div className="min-w-0">
-                              <h2 className="truncate text-base font-medium text-[#292524]">
-                                {aluno.nome}
-                              </h2>
-                              <p className="truncate text-xs text-[#78716C]">{aluno.email}</p>
-                            </div>
-                          </div>
-
-                          <span
-                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                              aluno.status === 'ativo'
-                                ? 'bg-[#E8EFE8] text-[#2F4A32]'
-                                : 'bg-stone-100 text-stone-500'
-                            }`}
-                          >
-                            {aluno.status === 'ativo' ? 'Ativo' : 'Pausado'}
-                          </span>
-                        </div>
-
-                        {aluno.meta && (
-                          <p className="mt-3 text-xs font-medium text-[#574E6B]">{aluno.meta}</p>
-                        )}
-                        {aluno.focoSemanal && (
-                          <p className="mt-1 line-clamp-2 text-xs text-[#78716C]">
-                            {aluno.focoSemanal}
-                          </p>
-                        )}
-
-                        {snap && (
-                          <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-[#FDFCF8] p-3 text-center">
-                            <div>
-                              <p className="text-[10px] text-[#78716C]">Aderência</p>
-                              <p className="text-sm font-medium tabular-nums text-[#292524]">
-                                {snap.aderenciaPercent}%
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-[10px] text-[#78716C]">Simulados</p>
-                              <p className="text-sm font-medium tabular-nums text-[#292524]">
-                                {snap.simulados.length}
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-[10px] text-[#78716C]">Redação</p>
-                              <p className="text-sm font-medium tabular-nums text-[#292524]">
-                                {snap.latestRedacao ? snap.latestRedacao.notaTotal : '—'}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="mt-4 space-y-2.5 border-t border-stone-100 pt-3.5">
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openStudentTopic(aluno.id, 'cronogramas')}
-                            className="inline-flex h-8 items-center gap-1 rounded-full bg-[#FDFCF8] px-3 text-xs font-medium text-[#292524] ring-1 ring-stone-200 hover:bg-[#FFB7B2]/35 hover:ring-[#FFB7B2]"
-                          >
-                            <CalendarDays className="h-3.5 w-3.5 text-[#78716C]" />
-                            Cronograma
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openStudentTopic(aluno.id, 'simulados')}
-                            className="inline-flex h-8 items-center gap-1 rounded-full bg-[#FDFCF8] px-3 text-xs font-medium text-[#292524] ring-1 ring-stone-200 hover:bg-stone-100"
-                          >
-                            <Award className="h-3.5 w-3.5 text-[#78716C]" />
-                            Simulados
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openStudentTopic(aluno.id, 'redacoes')}
-                            className="inline-flex h-8 items-center gap-1 rounded-full bg-[#FDFCF8] px-3 text-xs font-medium text-[#292524] ring-1 ring-stone-200 hover:bg-stone-100"
-                          >
-                            <Feather className="h-3.5 w-3.5 text-[#78716C]" />
-                            Redações
-                          </button>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => openStudentPreview(aluno.id)}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#EFEDF4] px-3 text-[11px] font-medium text-[#4E4661] transition-colors hover:bg-[#E2DEEC]"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Ver como aluno
-                          </button>
-
-                          <div className="flex items-center gap-1">
-                            {confirming ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteMentorado(aluno.id)}
-                                  className="h-8 rounded-full bg-[#FFE4E1] px-3 text-[11px] font-medium text-[#7C3E3B]"
-                                >
-                                  Remover
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteStudentId(null)}
-                                  className="h-8 rounded-full bg-stone-100 px-3 text-[11px] text-[#78716C]"
-                                >
-                                  Não
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleToggleMentoradoStatus(aluno)}
-                                  disabled={toggling}
-                                  title={
-                                    aluno.status === 'ativo' ? 'Pausar aluno' : 'Ativar aluno'
-                                  }
-                                  aria-label={
-                                    aluno.status === 'ativo'
-                                      ? `Pausar ${aluno.nome}`
-                                      : `Ativar ${aluno.nome}`
-                                  }
-                                  className="flex h-8 w-8 items-center justify-center rounded-full text-[#78716C] transition-colors hover:bg-stone-100 hover:text-[#292524] disabled:opacity-50"
-                                >
-                                  {toggling ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : aluno.status === 'ativo' ? (
-                                    <PauseCircle className="h-4 w-4" />
-                                  ) : (
-                                    <PlayCircle className="h-4 w-4 text-[#5F8762]" />
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingMentorado(aluno);
-                                    setMentoradoModalOpen(true);
-                                  }}
-                                  aria-label={`Editar ${aluno.nome}`}
-                                  className="flex h-8 w-8 items-center justify-center rounded-full text-[#78716C] transition-colors hover:bg-stone-100 hover:text-[#292524]"
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteStudentId(aluno.id)}
-                                  aria-label={`Remover ${aluno.nome}`}
-                                  className="flex h-8 w-8 items-center justify-center rounded-full text-[#78716C] transition-colors hover:bg-[#FFE4E1]/70 hover:text-[#7C3E3B]"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* TOPICS 3, 4, 5: PER-STUDENT WORKSPACES (Cronogramas, Simulados & Erros, Redações) */}
-        {(activeTopic === 'cronogramas' ||
-          activeTopic === 'simulados' ||
-          activeTopic === 'redacoes') && (
-          <div className="space-y-6">
-            {/* Compact Student Selector Strip */}
-            <section className="rounded-[2rem] bg-white p-4 shadow-soft sm:px-6">
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                <p className="text-xs font-medium text-[#78716C]">
-                  Aluno selecionado ({mentorados.length})
-                </p>
-                <div className="flex items-center gap-2">
-                  {mentorados.length > 5 && (
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
-                      <input
-                        type="search"
-                        value={searchTerm}
-                        onChange={(event) => setSearchTerm(event.target.value)}
-                        placeholder="Filtrar aluno..."
-                        className="h-8 w-44 rounded-full border border-stone-200 bg-[#FDFCF8] pr-3 pl-8 text-xs text-[#292524] placeholder:text-stone-400 focus:border-[#FFB7B2] focus:outline-none"
-                      />
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingMentorado(null);
-                      setMentoradoModalOpen(true);
-                    }}
-                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#FFE4E1]/75 px-3 text-xs font-medium text-[#7C3E3B] hover:bg-[#FFB7B2]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Novo
-                  </button>
-                </div>
-              </div>
-
-              {loadingRoster ? (
-                <div className="mt-3 flex items-center gap-2 text-xs text-[#78716C]">
-                  <Loader2 className="h-4 w-4 animate-spin text-[#FFB7B2]" />
-                  Carregando mentorados...
-                </div>
-              ) : filteredMentorados.length === 0 ? (
-                <p className="mt-3 text-xs text-[#78716C]">
-                  Nenhum aluno encontrado. Cadastre um aluno para começar.
-                </p>
-              ) : (
-                <div className="no-scrollbar mt-3 flex items-center gap-2 overflow-x-auto pb-1">
-                  {filteredMentorados.map((aluno) => {
-                    const active = aluno.id === selectedMentoradoId;
-                    const color = studentColorMap[aluno.id];
-                    return (
-                      <button
-                        key={aluno.id}
-                        type="button"
-                        onClick={() => setSelectedMentoradoId(aluno.id)}
-                        className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-xs font-medium transition-all ${
-                          active
-                            ? 'border-[#292524] bg-[#292524] text-white shadow-soft'
-                            : 'border-stone-200/80 bg-[#FDFCF8] text-[#292524] hover:border-stone-300'
-                        }`}
-                      >
-                        <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{
-                            backgroundColor: active ? '#FFB7B2' : color?.strokeHex ?? '#D97872',
-                          }}
-                        />
-                        <span>{aluno.nome}</span>
-                        {aluno.status !== 'ativo' && (
-                          <span
-                            className={`text-[10px] ${
-                              active ? 'text-stone-300' : 'text-stone-400'
-                            }`}
-                          >
-                            (pausado)
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {!selectedMentorado ? (
-              <div className="rounded-[2.5rem] bg-white px-6 py-20 text-center shadow-soft">
-                <p className="font-hand text-4xl text-stone-400">pronto para começar</p>
-                <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[#78716C]">
-                  Cadastre ou selecione um aluno acima para gerenciar o cronograma, os simulados e
-                  as redações.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingMentorado(null);
-                    setMentoradoModalOpen(true);
-                  }}
-                  className="mt-6 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[#FFB7B2] px-7 text-sm font-medium text-[#292524] shadow-soft hover:bg-[#FFA6A0]"
-                >
-                  <UserPlus className="h-4 w-4" />
-                  Vincular primeiro aluno
-                </button>
-              </div>
-            ) : activeTopic === 'simulados' ? (
-              <SimuladosFaixasSection
-                alunoNome={selectedMentorado.nome}
-                actorRole="mentora"
-                simulados={simulados}
-                loading={loadingSimulados}
-                errorMessage={simuladosError}
-                onSaveSimulado={handleSaveSimulado}
-                onDeleteSimulado={handleDeleteSimulado}
-              />
-            ) : activeTopic === 'redacoes' ? (
-              <RedacaoSection
-                alunoNome={selectedMentorado.nome}
-                actorRole="mentora"
-                redacoes={redacoes}
-                loading={loadingRedacoes}
-                errorMessage={redacoesError}
-                onSaveRedacao={handleSaveRedacao}
-                onDeleteRedacao={handleDeleteRedacao}
-              />
-            ) : (
-              <>
-                {/* Selected student summary card for Cronogramas */}
-                <section className="rounded-[2.25rem] bg-white p-6 shadow-soft sm:p-7">
-                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                    <div>
-                      <p className="flex items-center gap-2 text-xs text-[#78716C]">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{
-                            backgroundColor:
-                              studentColorMap[selectedMentorado.id]?.strokeHex ?? '#D97872',
-                          }}
-                        />
-                        <span>Cronograma semanal · {selectedMentorado.email}</span>
-                      </p>
-                      <h2 className="mt-1 text-2xl font-medium tracking-tight text-[#292524]">
-                        {selectedMentorado.nome}
-                      </h2>
-                      {selectedMentorado.focoSemanal && (
-                        <p className="mt-1 text-sm text-[#78716C]">
-                          {selectedMentorado.focoSemanal}
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSlotPreset(null);
-                        setEditingTask(null);
-                        setTaskModalOpen(true);
-                      }}
-                      className="inline-flex h-10 shrink-0 items-center gap-1.5 self-start whitespace-nowrap rounded-full bg-[#FFB7B2] px-5 text-xs font-medium text-[#292524] shadow-soft transition-colors hover:bg-[#FFA6A0] sm:self-auto"
-                    >
-                      <Plus className="h-4 w-4" />
-                      Novo bloco
-                    </button>
-                  </div>
-
-                  <div className="mt-6 grid grid-cols-3 gap-3 sm:gap-4">
-                    <div className="rounded-3xl bg-[#FDFCF8] p-4">
-                      <p className="text-xs text-[#78716C]">Blocos</p>
-                      <p className="mt-1 text-2xl font-normal tabular-nums text-[#292524]">
-                        {totalCount}
-                      </p>
-                    </div>
-                    <div className="rounded-3xl bg-[#E8EFE8]/85 p-4">
-                      <p className="text-xs text-[#4F614F]">Concluídas</p>
-                      <p className="mt-1 text-2xl font-normal tabular-nums text-[#292524]">
-                        {completedCount}
-                      </p>
-                    </div>
-                    <div className="rounded-3xl bg-[#EFEDF4] p-4">
-                      <p className="text-xs text-[#574E6B]">Progresso</p>
-                      <p className="mt-1 text-2xl font-normal tabular-nums text-[#292524]">
-                        {progressPercent}%
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Quick 4-area belt summary side-by-side */}
-                  <div className="mt-5 border-t border-stone-100 pt-4">
-                    <div className="mb-2.5 flex items-center justify-between gap-2">
-                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#78716C]">
-                        <Award className="h-3.5 w-3.5 text-[#D97872]" />
-                        Faixas atuais nas 4 áreas
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTopic('simulados')}
-                        className="text-xs font-medium text-[#292524] underline decoration-[#FFB7B2] underline-offset-4 hover:text-[#D97872]"
-                      >
-                        Abrir simulados
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {areaSummaries.map(({ area, latestValue, faixaProgress }) => (
-                        <button
-                          key={area.key}
-                          type="button"
-                          onClick={() => setActiveTopic('simulados')}
-                          className="flex flex-col items-start rounded-2xl bg-[#FDFCF8] px-3 py-2.5 text-left ring-1 ring-stone-200/60 transition-colors hover:bg-stone-50"
-                        >
-                          <div className="flex w-full items-center justify-between gap-1">
-                            <span className={`text-[11px] font-medium ${area.accentTextClass}`}>
-                              {area.label}
-                            </span>
-                            <span className="text-xs font-medium tabular-nums text-[#292524]">
-                              {latestValue !== null ? `${latestValue}/45` : '—'}
-                            </span>
-                          </div>
-                          {faixaProgress ? (
-                            <span
-                              className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0 text-[10px] font-medium ${faixaProgress.current.badgeClass}`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${faixaProgress.current.dotClass}`}
-                              />
-                              {faixaProgress.current.shortLabel}
-                            </span>
-                          ) : (
-                            <span className="mt-1.5 text-[10px] text-stone-400">Sem registro</span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </section>
-
-                <GoogleCalendarSyncCard
-                  alunoId={selectedMentorado.id}
-                  alunoNome={selectedMentorado.nome}
-                  blocos={blocos}
-                  onSyncStateChange={setCalendarSession}
-                />
-
-                {loadingBlocos ? (
-                  <div className="flex items-center justify-center rounded-[2.25rem] bg-white py-16 shadow-soft">
-                    <Loader2 className="h-6 w-6 animate-spin text-[#FFB7B2]" />
-                  </div>
-                ) : (
-                  <>
-                    {/* Day filter tabs */}
-                    <section className="space-y-4">
-                      <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
-                        {DAYS_OF_WEEK.map((day) => {
-                          const active = selectedDay === day.key;
-                          const counts = dayCounts[day.key];
-                          return (
-                            <button
-                              key={day.key}
-                              type="button"
-                              onClick={() => setSelectedDay(day.key)}
-                              className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-all ${
-                                active
-                                  ? 'bg-[#292524] text-white shadow-soft'
-                                  : 'bg-white text-[#78716C] shadow-soft hover:text-[#292524]'
-                              }`}
-                            >
-                              <span>{day.shortLabel}</span>
-                              {counts.total > 0 && (
-                                <span
-                                  className={`text-xs tabular-nums ${
-                                    active ? 'text-stone-300' : 'text-stone-400'
-                                  }`}
-                                >
-                                  {counts.done}/{counts.total}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedDay('todos')}
-                          className={`inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-sm font-medium transition-all ${
-                            selectedDay === 'todos'
-                              ? 'bg-[#FFB7B2] text-[#292524] shadow-soft'
-                              : 'bg-white text-[#78716C] shadow-soft hover:text-[#292524]'
-                          }`}
-                        >
-                          Semana toda
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="inline-flex items-center gap-1 rounded-full bg-stone-100/90 p-1">
-                          {(
-                            [
-                              { id: 'todas', label: 'Todas' },
-                              { id: 'pendentes', label: 'Pendentes' },
-                              { id: 'concluidas', label: 'Concluídas' },
-                            ] as const
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => setStatusFilter(opt.id)}
-                              className={`h-8 rounded-full px-3.5 text-xs font-medium transition-colors ${
-                                statusFilter === opt.id
-                                  ? 'bg-white text-[#292524] shadow-soft'
-                                  : 'text-[#78716C] hover:text-[#292524]'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        {blocos.length === 0 && (
-                          <button
-                            type="button"
-                            onClick={() => void handleSeedStarter()}
-                            disabled={seeding}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#E8EFE8] px-4 text-xs font-medium text-[#3F513F] hover:bg-[#DAE5DA] disabled:opacity-60"
-                          >
-                            {seeding ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <CalendarDays className="h-3.5 w-3.5" />
-                            )}
-                            Carregar semana modelo
-                          </button>
-                        )}
-                      </div>
-                    </section>
-
-                    {/* Block List */}
-                    <section className="space-y-3">
-                      {visibleBlocos.length === 0 ? (
-                        <div className="rounded-[2rem] bg-white px-6 py-10 text-center shadow-soft">
-                          <p className="text-sm text-[#78716C]">
-                            Nenhum bloco cadastrado neste filtro. Clique em “Novo bloco” ou escolha
-                            um horário livre na grade abaixo.
-                          </p>
-                        </div>
-                      ) : (
-                        visibleBlocos.map(renderBlocoRow)
-                      )}
-                    </section>
-
-                    {/* Full Monday–Sunday Hourly Calendar (06:00–22:00) synced bidirectionally */}
-                    <WeeklyOverviewGrid
-                      tasks={blocos}
-                      editable
-                      undoLabel={undoStack.length > 0 ? undoStack[undoStack.length - 1].label : null}
-                      onSelectTask={(task) => {
-                        setSlotPreset(null);
-                        setEditingTask(task);
-                        setTaskModalOpen(true);
-                      }}
-                      onSelectEmptySlot={(day, startTime, endTime) => {
-                        setEditingTask(null);
-                        setSlotPreset({ day, startTime, endTime });
-                        setTaskModalOpen(true);
-                      }}
-                      onMoveOrResizeTask={(task, next, kind) =>
-                        void handleMoveOrResizeTask(task, next, kind)
-                      }
-                      onToggleTaskComplete={(task) => void handleToggleComplete(task)}
-                      onDuplicateTask={(task) => void handleDuplicateBloco(task, true)}
-                      onDeleteTask={(task) => void handleDeleteBloco(task.id)}
-                      onCopyDay={(sourceDay, targetDay) => void handleCopyDay(sourceDay, targetDay)}
-                      onClearDay={(day) => void handleClearDay(day)}
-                      onUndo={() => void handleUndo()}
-                    />
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </main>
-
-      <TaskModal
-        open={taskModalOpen}
-        defaultDay={slotPreset?.day ?? (selectedDay === 'todos' ? 'seg' : selectedDay)}
-        defaultStartTime={slotPreset?.startTime}
-        defaultEndTime={slotPreset?.endTime}
-        editingTask={editingTask}
-        onClose={() => {
-          setTaskModalOpen(false);
-          setEditingTask(null);
-          setSlotPreset(null);
-        }}
-        onSave={handleSaveBloco}
-        onDuplicate={(task, nextDay) => handleDuplicateBloco(task, nextDay)}
-        onDelete={(task) => handleDeleteBloco(task.id)}
-        onToggleComplete={(task) => handleToggleComplete(task)}
-      />
-
-      <MentoradoModal
-        open={mentoradoModalOpen}
-        editingMentorado={editingMentorado}
-        onClose={() => {
-          setMentoradoModalOpen(false);
-          setEditingMentorado(null);
-        }}
-        onSave={handleSaveMentorado}
-      />
-
-      <SiteMediaModal
-        open={mediaModalOpen}
-        mentorUid={user.uid}
-        mentorPhotoFallback={mentorPhotoUrl}
-        siteMedia={siteMedia}
-        onClose={() => setMediaModalOpen(false)}
-        onMediaSaved={(slotId, url) => {
-          if (slotId === 'perfil' && url) {
-            onMentorPhotoUpdated(url);
-          }
-          showNotice(
-            slotId === 'perfil'
-              ? 'Foto de perfil sincronizada no painel e na página inicial.'
-              : 'Mídia da página inicial atualizada em tempo real.',
-          );
-        }}
-      />
-    </div>
-  );
-}
+                    setEditingTask
